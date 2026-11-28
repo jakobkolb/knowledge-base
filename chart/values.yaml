@@ -8,6 +8,16 @@ global:
   # as a plain string — Helm values don't support self-referencing.
   authServerUrl: https://auth.mcp.jakobjkolb.xyz
 
+  # The servers mcp-hub fronts. The one list feeds the hub's HUB_BACKENDS (below) and the
+  # NetworkPolicy that lets only the hub reach those pods (templates/hub-networkpolicy.yaml), so a
+  # backend cannot be added to one and forgotten in the other. name = tool prefix (<name>_),
+  # service = the sibling's nameOverride, port = its service port.
+  hubBackends:
+    - {name: calendar, service: mcp-calendar, port: 8000}
+    - {name: obsidian, service: mcp-obsidian, port: 8080}
+    - {name: whatsapp, service: mcp-whatsapp, port: 8000}
+    - {name: print, service: mcp-print, port: 8000}
+
   secrets: {}   # all secret fields populated in values.secret.yaml
   createSecrets: true   # set false for ArgoCD — pre-create secrets in cluster instead
 
@@ -310,6 +320,38 @@ mcp-print:
         allowPrivilegeEscalation: false
 
 
+# ── mcp-hub (one endpoint in front of the servers above) ─────────────────────
+# hub.<baseDomain>/mcp lists every backend's tools under <name>_ prefixes and routes each
+# call to its server (mcp-servers: servers/mcp-hub). The backends keep their own endpoints
+# until the clients have moved; see README "mcp-hub".
+mcp-hub:
+  nameOverride: mcp-hub
+  image:
+    repository: ghcr.io/jakobkolb/mcp-hub
+    pullPolicy: IfNotPresent
+  ingress:
+    enabled: false    # umbrella chart owns all ingresses
+  env:
+    # name=url pairs built from global.hubBackends; env values are templates in the mcp-server chart,
+    # and the service names carry the release name, which differs between staging and prod.
+    HUB_BACKENDS: '{{ range $i, $b := .Values.global.hubBackends }}{{ if $i }},{{ end }}{{ $b.name }}=http://{{ $.Release.Name }}-{{ $b.service }}:{{ $b.port }}/mcp{{ end }}'
+    LOG_LEVEL: INFO
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 10
+    periodSeconds: 30
+    failureThreshold: 6
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    failureThreshold: 6
+
+
 # ── api-gateway (Dex + oauth2-proxy + well-known server) ─────────────────────
 # NOTE for values.secret.yaml maintainers: dex and oauth2-proxy config previously
 # lived at the top level (dex: / oauth2-proxy:).  They now nest under api-gateway:.
@@ -330,6 +372,8 @@ api-gateway:
       service: mcp-whatsapp
     - subdomain: print
       service: mcp-print
+    - subdomain: hub
+      service: mcp-hub
 
   # Only the ingress controller may reach the backends, oauth2-proxy, Dex and the
   # well-known server: without this any pod in the cluster can call a backend directly,
@@ -390,6 +434,7 @@ api-gateway:
         - {<<: *github-connector, id: github-obsidian}
         - {<<: *github-connector, id: github-whatsapp}
         - {<<: *github-connector, id: github-print}
+        - {<<: *github-connector, id: github-hub}
       oauth2:
         skipApprovalScreen: true
       expiry:
@@ -430,6 +475,7 @@ api-gateway:
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:obsidian/callback
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:whatsapp/callback
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:print/callback
+            - https://chat.jakobjkolb.xyz/oauth/clients/mcp:hub/callback
     envFrom:
       - secretRef:
           name: dex-github-client   # secrets-bootstrap.sh (ArgoCD) or templates/secrets.yaml

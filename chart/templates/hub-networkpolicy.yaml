@@ -1,0 +1,37 @@
+{{- /*
+  Who may call the servers behind mcp-hub is a fact about this deployment, not about a generic
+  auth gateway, so the policy lives here and not in api-gateway. NetworkPolicies add up: the
+  gateway chart already lets the ingress controller reach each backend (while it still has a
+  public endpoint); these let the hub reach it too. When a backend leaves api-gateway.mcpEndpoints
+  the hub is the only one left.
+
+  Rendered only when the gateway's policies are on: with no policy a pod is open to everyone
+  anyway, and a policy here would then close it to the ingress controller.
+*/ -}}
+{{- if index .Values "api-gateway" "networkPolicy" "enabled" }}
+{{- $hub := (index .Values "mcp-hub").nameOverride | default "mcp-hub" }}
+{{- range .Values.global.hubBackends }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-hub-to-{{ .name }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .service }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $hub }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ .port }}
+{{- end }}
+{{- end }}
