@@ -476,11 +476,12 @@ api-gateway:
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:whatsapp/callback
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:print/callback
             - https://chat.jakobjkolb.xyz/oauth/clients/mcp:hub/callback
+    # Only the GitHub client. The Dex clients are public (PKCE), so nothing reads a client
+    # secret any more; the old dex-static-client Secret is still created by the bootstrap
+    # scripts because the production app (branch "prod") still lists it, see #51.
     envFrom:
       - secretRef:
           name: dex-github-client   # secrets-bootstrap.sh (ArgoCD) or templates/secrets.yaml
-      - secretRef:
-          name: dex-static-client   # secrets-bootstrap.sh (ArgoCD) or templates/secrets.yaml
 
     ingress:
       enabled: false    # api-gateway subchart owns all ingresses
