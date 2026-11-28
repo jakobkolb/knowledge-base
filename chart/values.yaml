@@ -206,6 +206,15 @@ mcp-whatsapp:
   # older charts).
   strategy:
     type: Recreate
+  # Non-root, both containers (pod level). /store, the only place either of them writes, must
+  # belong to 10001 BEFORE the pod starts this way, or the bridge exits with "unable to open
+  # database file": chown it once on the running pod, see #50. fsGroup does nothing for a
+  # hostPath volume (the PV here), it is kept for storage that honours it.
+  podSecurityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    runAsNonRoot: true
   image:
     repository: ghcr.io/jakobkolb/mcp-whatsapp
     pullPolicy: IfNotPresent
