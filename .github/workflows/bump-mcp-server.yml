@@ -39,6 +39,7 @@ jobs:
             [mcp-obsidian]=mcp-obsidian
             [mcp-whatsapp]=mcp-whatsapp
             [mcp-print]=mcp-print
+            [mcp-hub]=mcp-hub
           )
 
           CHANGED=()

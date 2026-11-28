@@ -24,6 +24,7 @@ MCP endpoints (configured via `api-gateway.mcpEndpoints`):
 - `calendar.<baseDomain>` → mcp-calendar pod
 - `obsidian.<baseDomain>` → mcp-obsidian pod (with obsidian-headless sidecar for vault sync)
 - `whatsapp.<baseDomain>` → mcp-whatsapp pod (read-only WhatsApp; bridge sidecar, paired via the `get_pairing_qr` tool, readable chats set in `mcp-whatsapp.env.WHATSAPP_ALLOWED_CHATS`)
+- `hub.<baseDomain>` → mcp-hub pod: **one endpoint in front of all of the above**, see [mcp-hub](#mcp-hub-one-endpoint-for-all-servers)
 
 ---
 
@@ -172,6 +173,36 @@ Add to `~/.claude/settings.json` — Claude handles the OAuth browser flow autom
 }
 ```
 
+### mcp-hub: one endpoint for all servers
+
+`https://hub.<baseDomain>/mcp` lists the tools of calendar, obsidian, whatsapp and print together, each under its server's prefix, and routes every call to the right server (`servers/mcp-hub` in mcp-servers). A client needs one connector instead of four. The servers keep their own endpoints for now, so clients can move over one at a time.
+
+- **Tool names:** `<server>_<tool>` without doubling a prefix the tool already has: `calendar_list_events`, `obsidian_read_note`, `whatsapp_list_chats`, `print_document`, `print_list_printers`. In Claude Code the full name is `mcp__<connector>__<tool>`.
+- **Login:** the same GitHub login and the same allow-list as every endpoint. Dex has a connector `github-hub` for it; claude.ai uses client ID `claude-mcp`, Open WebUI a connection with ID `hub` (client `open-webui`).
+- **Which servers:** `global.hubBackends` in `chart/values.yaml` is the one list. It builds the hub's `HUB_BACKENDS` and the NetworkPolicies that let the hub, and only the hub, call those servers (`templates/hub-networkpolicy.yaml`).
+- **A backend that is down** costs only its own tools; the rest stay listed. `/health` does not look at the backends.
+- **Trade-offs:** there is no per-connector switch any more, so WhatsApp (untrusted text) shares a context with tools that have side effects. A WhatsApp-free hub is another release of the same image with a different `hubBackends`. And the hub is one more hop in the request path.
+
+#### Trying it on staging
+
+```bash
+# 1. discovery names the hub as the resource; /mcp without a token is refused with a challenge
+curl -s https://hub.mcp-staging.jakobjkolb.xyz/.well-known/oauth-protected-resource
+curl -si -X POST https://hub.mcp-staging.jakobjkolb.xyz/mcp -H 'Content-Type: application/json' -d '{}' | grep -iE '^HTTP|www-authenticate'
+
+# 2. connect (GitHub login; there should be no connector chooser) and look at the tools
+claude mcp add --transport http hub-staging https://hub.mcp-staging.jakobjkolb.xyz/mcp
+#    then make one call per server: a calendar list, an Obsidian read, whatsapp_get_auth_status,
+#    and print_preview_document (returns an image)
+
+# 3. the old endpoints still work, and the servers can only be reached through the gateway or the hub:
+#    from a throwaway pod a server's Service must time out, while the hub's own call to it works
+kubectl -n default run np-test --rm -it --restart=Never --image=busybox -- \
+  wget -T 5 -qO- http://knowledge-base-staging-mcp-obsidian.mcp-staging:8080/health     # must time out
+```
+
+Only the hub is meant to stay later: once the clients have moved, the four servers are removed from `api-gateway.mcpEndpoints` and only the hub keeps a public endpoint.
+
 ---
 
 ## Verification
@@ -183,6 +214,7 @@ curl https://auth.<baseDomain>/.well-known/openid-configuration
 # RFC 9728 resource metadata — must return JSON without auth
 curl https://calendar.<baseDomain>/.well-known/oauth-protected-resource
 curl https://obsidian.<baseDomain>/.well-known/oauth-protected-resource
+curl https://hub.<baseDomain>/.well-known/oauth-protected-resource   # resource is the hub
 
 # Unauthenticated MCP request — must return 401 with Bearer challenge
 curl -i https://calendar.<baseDomain>/mcp

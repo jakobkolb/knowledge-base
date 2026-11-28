@@ -27,6 +27,13 @@ dependencies:
     version: "0.12.0"
     repository: "oci://ghcr.io/jakobkolb/charts"
     alias: mcp-print
+  - name: mcp-server
+    # First chart release that renders env values as templates and the first with
+    # servers/mcp-hub (mcp-servers v0.14.0). Do not merge before that release is published:
+    # until then this dependency cannot be resolved.
+    version: "0.14.0"
+    repository: "oci://ghcr.io/jakobkolb/charts"
+    alias: mcp-hub
   - name: api-gateway
     # 0.4.0 adds per-endpoint ingress annotations; 0.5.0 adds perEndpointConnectors (one refresh token per connector);
     # 0.6.0 restricts logins to an email allow-list (needs the Secret
